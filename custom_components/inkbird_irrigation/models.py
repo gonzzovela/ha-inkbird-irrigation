@@ -132,7 +132,7 @@ IIC_600_PROFILE = DeviceProfile(
 #   Byte 1: irrigation duration in minutes (0 = disabled)
 #   Bytes 2-7: six hours. Bytes 8-13: corresponding minutes (FF = unused)
 #   Byte 14: cycle mode (0=weekly, 1=odd, 2=even, 3=interval)
-#   Byte 15: weekday bitmask (bits 0-6 = Sun-Sat) or interval days (1-9)
+#   Byte 15: weekday bitmask (bit 0 = Monday) or interval days (1-9)
 #   Bytes 16-18: interval start date (year_offset, month, day)
 #   Byte 19: flags (11 observed, rain sensor semantics unverified)
 #
@@ -347,7 +347,7 @@ class ScheduleChannel:
     duration_minutes: int = 0
     start_times: list[tuple[int, int]] = field(default_factory=list)  # (hour, minute)
     cycle_mode: int = 0  # 0=weekly, 1=odd, 2=even, 3=interval
-    weekday_bitmask: int = 0  # bits 0-6 = Sun-Sat (if weekly) or interval days
+    weekday_bitmask: int = 0  # bit 0 = Monday (if weekly) or interval days
     interval_start_date: tuple[int, int, int] = (0, 0, 0)  # (year_offset, month, day)
     rain_sensor_follow: bool = False
 

@@ -37,6 +37,12 @@ class DP38Tests(unittest.TestCase):
         self.assertEqual(update_dp38_record(updated, 0, [])[1:14], b"\0" + b"\xff" * 12)
         self.assertEqual(update_dp38_record(updated, 6, None)[2:], updated[2:])
 
+    def test_predict_second_evening_start(self):
+        # Prediction for the physical panel experiment, not a hardware capture.
+        updated = update_dp38_record(ZONE_2_0900, None, [(9, 0), (19, 40)])
+        self.assertEqual(updated.hex().upper(), "02010913FFFFFFFF0028FFFFFFFF01001A0C0D11")
+        self.assertEqual(decode_dp38(updated)[0].start_times, [(9, 0), (19, 40)])
+
     def test_rejects_malformed_edits(self):
         for record, duration, times in [
             (ZONE_2[:-1], 1, None),

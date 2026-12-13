@@ -130,11 +130,11 @@ IIC_600_PROFILE = DeviceProfile(
 # DP 38 Format (20 bytes per channel, up to 8 channels = 160 bytes):
 #   Byte 0: station number (1-8)
 #   Byte 1: irrigation duration in minutes (0 = disabled)
-#   Bytes 2-13: up to 6 start times (2 bytes each: hour, minute; 0xFFFF = unused)
+#   Bytes 2-7: six hours. Bytes 8-13: corresponding minutes (FF = unused)
 #   Byte 14: cycle mode (0=weekly, 1=odd, 2=even, 3=interval)
 #   Byte 15: weekday bitmask (bits 0-6 = Sun-Sat) or interval days (1-9)
 #   Bytes 16-18: interval start date (year_offset, month, day)
-#   Byte 19: rain sensor follow (0=ignore, 1=follow)
+#   Byte 19: flags (11 observed, rain sensor semantics unverified)
 #
 # DP 104 Format (4 bytes, read-only, big-endian):
 #   Bytes 0-1 (big-endian uint16): total irrigation time in minutes

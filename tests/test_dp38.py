@@ -187,3 +187,28 @@ class DP38WriteTests(unittest.TestCase):
             self.api.set_zone_schedule(3, 10, [(10, 0), (20, 0)], experimental_addressing=True)
         self.socket.set_value.assert_called_once()
         self.assertEqual(self.api.device.schedule_records, records)
+
+    def test_sync_once_per_connect(self):
+        records = self.load_reports()
+        self.api.device.schedule_records.clear()
+        self.socket.updatedps.return_value = None
+        self.socket.receive.side_effect = [{"dps":{"38":r.hex()}} for r in records.values()]
+        with patch.object(self.api, "_try_connect_with_version", return_value={"38": records[8].hex()}):
+            self.assertTrue(self.api.connect())
+        self.socket.updatedps.assert_called_once_with([38], nowait=True)
+        self.socket.set_value.assert_not_called()
+        self.assertEqual(self.api.device.sync_zones, list(range(1,9)))
+        self.assertEqual(self.api.device.schedule_records, records)
+
+    def test_partial_refresh_does_not_count_cached_zones(self):
+        records = self.load_reports()
+        self.socket.updatedps.return_value = None
+        self.socket.receive.side_effect = [{"dps":{"38":records[8].hex()}},None]
+        self.api.sync_schedules()
+        self.assertEqual(self.api.device.sync_zones,[8])
+        self.assertEqual(self.api.device.schedule_records,records)
+        self.api._using_cloud = True
+        with self.assertRaises(RuntimeError):
+            self.api.sync_schedules()
+        self.socket.updatedps.assert_called_once()
+        self.socket.set_value.assert_not_called()

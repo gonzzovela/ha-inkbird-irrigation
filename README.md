@@ -350,3 +350,14 @@ If you find this useful, consider buying me a coffee ☕ or some tokens 🤖:
 
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-pink?logo=github)](https://github.com/sponsors/ac-uy)
 [![PayPal](https://img.shields.io/badge/PayPal-Donate-blue.svg?style=flat-square&logo=paypal)](https://paypal.me/AndresCastro965?locale.x=es_ES&country.x=ES)
+
+### Local schedule refresh (IIC-800)
+
+On local connection or reconnection, the integration requests DP38 once
+using TinyTuya UPDATEDPS. The action `inkbird_irrigation.sync_schedules`
+takes the same HA device_id and repeats this request on demand. No schedule
+is written and no cloud credentials are used for synchronization.
+Native schedules lists the zones known in this session. Its last_sync_zones
+attribute lists only zones observed during the last request, which may be
+empty or incomplete. last_sync_timestamp is the end of the attempt (Unix seconds).
+The separate 30-second general device health check is unchanged.

@@ -85,6 +85,8 @@ class InkbirdDevice:
         self.normal_time: str = ""  # DP 38 schedule string (hex repr)
         self.normal_time_raw: bytes = b""  # DP 38 raw bytes
         self.schedule_records: dict[int, bytes] = {}
+        self.sync_zones: list[int] = []
+        self.sync_time: int | None = None
         self.timeerror_alarm: bool = False
         self.cancel_alarm_voice: bool = False
         self.reset_device: bool = False
@@ -531,6 +533,8 @@ class InkbirdAPI:
         self._tuya = None
         self._connected = False
         self.device.schedule_records.clear()
+        self.device.sync_zones = []
+        self.device.sync_time = None
 
     def _try_connect_with_version(self, version: float) -> dict[str, Any] | None:
         """Attempt one protocol with a fresh socket and return its DPs on success."""
@@ -644,6 +648,11 @@ class InkbirdAPI:
             self.device.online = True
             self._using_cloud = False
             self.device.update_from_dps(dps)
+            if self._model == DeviceModel.IIC_800:
+                try:
+                    self._sync_schedules()
+                except RuntimeError as err:
+                    _LOGGER.warning("Local DP38 refresh failed: %s", err)
             _LOGGER.debug(
                 "Connected to Inkbird %s at %s (protocol v%.1f)",
                 self._model.value,
@@ -1181,6 +1190,45 @@ class InkbirdAPI:
         if zone < 1 or zone > self._profile.num_zones:
             return False
         return self._set_dp(DP_ZONE_COUNTDOWN[zone], duration_minutes)
+
+    def sync_schedules(self) -> None:
+        """Request DP38 on the existing local session only."""
+        with self._io_lock:
+            self._sync_schedules()
+
+    def _sync_schedules(self) -> None:
+        if (self._model != DeviceModel.IIC_800 or self.active_transport != "local"
+                or not self._tuya or not self.device.online):
+            raise RuntimeError("An online local IIC-800 is required")
+        seen: set[int] = set()
+        try:
+            # Command 18 requests a report. Never send a schedule to force a refresh.
+            reply = self._tuya.updatedps([38], nowait=True)
+            deadline = time.monotonic() + 5
+            while True:
+                if isinstance(reply, dict):
+                    if "Err" in reply:
+                        if str(reply["Err"]) == "904":
+                            break
+                        raise RuntimeError(f"Local refresh error {reply['Err']}")
+                    dps = reply.get("dps")
+                    if isinstance(dps, dict):
+                        self.device.update_from_dps(dps)
+                        if "38" in dps:
+                            raw = self.device.normal_time_raw
+                            if raw and len(raw) % CHANNEL_BLOCK_SIZE == 0:
+                                seen.update(z for z in raw[::CHANNEL_BLOCK_SIZE] if 1 <= z <= 8)
+                if len(seen) == 8 or time.monotonic() >= deadline:
+                    break
+                reply = self._tuya.receive()
+                if not reply:
+                    break
+        except Exception as err:
+            raise RuntimeError("Cannot complete local DP38 refresh") from err
+        finally:
+            self.device.sync_zones = sorted(seen)
+            self.device.sync_time = int(time.time())
+            _LOGGER.debug("Zones reported during local DP38 refresh: %s", sorted(seen))
 
     def set_zone_schedule(
         self,

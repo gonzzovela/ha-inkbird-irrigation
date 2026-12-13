@@ -15,7 +15,7 @@ from .models import WEEKDAYS
 def register_schedule_service(hass: HomeAssistant) -> None:
     """Register the native schedule action once for the integration."""
 
-    async def set_schedule(call: ServiceCall) -> None:
+    def resolve(call: ServiceCall):
         device = dr.async_get(hass).async_get(call.data["device_id"])
         coordinators = hass.data.get(DOMAIN, {})
         coordinator = next(
@@ -29,6 +29,24 @@ def register_schedule_service(hass: HomeAssistant) -> None:
         if coordinator is None:
             raise HomeAssistantError("Select an Inkbird Irrigation device")
 
+        return coordinator
+
+    async def sync(call: ServiceCall) -> None:
+        coordinator = resolve(call)
+        try:
+            await hass.async_add_executor_job(coordinator.api.sync_schedules)
+        except RuntimeError as err:
+            raise HomeAssistantError(str(err)) from err
+        finally:
+            coordinator.async_set_updated_data(coordinator.api.device)
+
+    hass.services.async_register(
+        DOMAIN, "sync_schedules", sync,
+        schema=vol.Schema({vol.Required("device_id"): str}),
+    )
+
+    async def set_schedule(call: ServiceCall) -> None:
+        coordinator = resolve(call)
         duration = call.data.get("duration_minutes")
         times = call.data.get("start_times")
         weekdays = call.data.get("weekdays")

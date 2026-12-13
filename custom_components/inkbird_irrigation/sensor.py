@@ -91,7 +91,9 @@ class InkbirdNativeSchedulesSensor(InkbirdEntity, SensorEntity):
                 ] if schedule.cycle_mode == 0 else None,
                 "record_hex": record.hex().upper(),
             }
-        return {"zones": zones}
+        device = self.coordinator.api.device
+        return {"zones": zones, "last_sync_zones": list(device.sync_zones),
+                "last_sync_timestamp": device.sync_time}
 
 
 class InkbirdZoneCountdownSensor(InkbirdEntity, SensorEntity):

@@ -43,3 +43,14 @@ set_zone_schedule:
       example: '["09:00", "18:30"]'
       selector:
         object:
+
+sync_schedules:
+  name: Refresh native schedules locally
+  description: Request DP38 once over the local connection. Check last_sync_zones for fresh reports.
+  fields:
+    device_id:
+      name: Controller
+      required: true
+      selector:
+        device:
+          integration: inkbird_irrigation

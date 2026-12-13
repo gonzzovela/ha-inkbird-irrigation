@@ -45,11 +45,19 @@ class DP38Tests(unittest.TestCase):
         self.assertEqual(update_dp38_record(captured, None, [(9, 0)]), ZONE_2_0900)
         self.assertEqual(decode_dp38(updated)[0].start_times, [(9, 0), (19, 40)])
 
-    def test_monday_only_panel_report(self):
+    def test_sunday_only_panel_report(self):
         record = bytes.fromhex("02010913FFFFFFFF0028FFFFFFFF00011A0C0D11")
         schedule = decode_dp38(record)[0]
         self.assertEqual(schedule.cycle_mode, 0)
         self.assertEqual(schedule.weekday_bitmask, 0x01)
+        self.assertEqual(schedule.start_times, [(9, 0), (19, 40)])
+        self.assertEqual(update_dp38_record(record, 3, [(8, 0)])[14:], record[14:])
+
+    def test_monday_wednesday_panel_report(self):
+        record = bytes.fromhex("02010913FFFFFFFF0028FFFFFFFF000A1A0C0D11")
+        schedule = decode_dp38(record)[0]
+        self.assertEqual(schedule.cycle_mode, 0)
+        self.assertEqual(schedule.weekday_bitmask, 0x0A)
         self.assertEqual(schedule.start_times, [(9, 0), (19, 40)])
         self.assertEqual(update_dp38_record(record, 3, [(8, 0)])[14:], record[14:])
 

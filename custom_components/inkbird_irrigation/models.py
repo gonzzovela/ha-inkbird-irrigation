@@ -128,7 +128,7 @@ IIC_600_PROFILE = DeviceProfile(
 #   Bytes 18-33: stations 1-8 single-use duration (2 bytes each, big-endian, minutes)
 #
 # DP 38 Format (20 bytes per channel, up to 8 channels = 160 bytes):
-#   Byte 0: station number (1-8)
+#   Byte 0: station number (1-8) in reports, station mask in commands
 #   Byte 1: irrigation duration in minutes (0 = disabled)
 #   Bytes 2-7: six hours. Bytes 8-13: corresponding minutes (FF = unused)
 #   Byte 14: cycle mode (0=weekly, 1=odd, 2=even, 3=interval)

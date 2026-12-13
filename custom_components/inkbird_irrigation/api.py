@@ -1188,6 +1188,7 @@ class InkbirdAPI:
         duration_minutes: int | None,
         start_times: list[tuple[int, int]] | None,
         weekdays: list[str] | None = None,
+        experimental_addressing: bool = False,
     ) -> None:
         """Write one IIC-800 schedule and verify a fresh report on the same socket."""
         with self._io_lock:
@@ -1201,35 +1202,77 @@ class InkbirdAPI:
             ):
                 raise ValueError("Schedule editing requires an online local IIC-800")
 
-            record = self.device.schedule_records.get(zone)
+            if not 1 <= zone <= self._profile.num_zones:
+                raise ValueError("Invalid zone")
+            before = self.device.schedule_records.copy()
+            record = before.get(zone)
             if record is None:
-                raise ValueError(f"No schedule report has been received for zone {zone}")
+                raise ValueError(
+                    f"No schedule report for zone {zone}. Confirm a schedule on the "
+                    "controller panel and check the Native schedules sensor."
+                )
             updated = update_dp38_record(record, duration_minutes, start_times, weekdays)
             if updated == record:
                 return
+            if zone > 2 and not experimental_addressing:
+                raise ValueError(
+                    "Zone 3–8 addressing is experimental. Check all schedules before "
+                    "opting in with experimental_addressing: true."
+                )
+            if zone > 2 and len(before) != self._profile.num_zones:
+                raise ValueError("Confirm all eight schedules on the panel before testing")
 
-            # Only a fresh controller report can restore this zone's cached value.
-            self.device.schedule_records.pop(zone)
+            # Reports use ordinal station numbers. Sending 03 changed stations
+            # 1 AND 2. Never send the report index as the command selector.
+            command = bytes([1 << (zone - 1)]) + updated[1:]
+            seen: set[int] = set()
             try:
-                reply = self._tuya.set_value(dp, updated.hex().upper(), nowait=True)
+                reply = self._tuya.set_value(dp, command.hex().upper(), nowait=True)
                 if isinstance(reply, dict) and "Err" in reply:
                     raise RuntimeError(f"Tuya rejected the schedule write ({reply['Err']})")
 
                 deadline = time.monotonic() + 8
                 while self._tuya and time.monotonic() < deadline:
-                    self._apply_local_response(
-                        self._tuya.receive(), "schedule confirmation", allow_no_update=True
-                    )
-                    reported = self.device.schedule_records.get(zone)
-                    # Firmware can refresh the date fields (bytes 17–19).
-                    if reported and reported[:16] == updated[:16] and reported[19] == updated[19]:
-                        return
+                    response = self._tuya.receive()
+                    if not self._apply_local_response(
+                        response, "schedule confirmation", allow_no_update=True
+                    ) or str(dp) not in response["dps"]:
+                        continue
+                    raw = self.device.normal_time_raw
+                    if not raw or len(raw) % CHANNEL_BLOCK_SIZE:
+                        continue
+                    seen.update(raw[::CHANNEL_BLOCK_SIZE])
+                    if zone in seen and (zone <= 2 or seen.issuperset(before)):
+                        break
             except Exception as err:
-                self.device.schedule_records.pop(zone, None)
                 raise RuntimeError(f"Unable to confirm schedule for zone {zone}") from err
+            finally:
+                # A missing response leaves the old value uncertain. A differing
+                # response is still a valid observation and must stay visible.
+                if zone not in seen:
+                    self.device.schedule_records.pop(zone, None)
 
-            self.device.schedule_records.pop(zone, None)
-            raise RuntimeError(f"No matching controller report for zone {zone}")
+            def settings(value: bytes) -> bytes:
+                # Ignore controller-managed date fields (bytes 17–19).
+                return value[:16] + value[19:]
+
+            records = self.device.schedule_records
+            changed = sorted(
+                z for z in seen if z != zone and z in before and z in records
+                and settings(records[z]) != settings(before[z])
+            )
+            if changed:
+                raise RuntimeError(
+                    f"Unexpected schedule changes in zones {changed}. "
+                    "Check the controller before retrying."
+                )
+            if zone not in records or settings(records[zone]) != settings(updated):
+                raise RuntimeError(
+                    f"No matching controller report for zone {zone}. "
+                    "Check Native schedules and the controller before retrying."
+                )
+            if zone > 2 and not seen.issuperset(before):
+                raise RuntimeError("Incomplete verification. Check all zones on the panel.")
 
     def set_dp(self, dp: int, value: Any) -> bool:
         """Set a DP through the active transport."""

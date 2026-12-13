@@ -124,8 +124,15 @@ class DP38WriteTests(unittest.TestCase):
                 self.api.set_zone_schedule(2, None, None, days)
         self.socket.set_value.assert_not_called()
 
-    def test_timeout_does_not_confirm_or_repeat_write(self):
+    def test_mismatch_keeps_actual_report(self):
         self.socket.receive.return_value = {"dps": {"38": ZONE_2.hex()}}
+        with self.assertRaisesRegex(RuntimeError, "No matching controller report"):
+            self.api.set_zone_schedule(2, None, [(9, 0)])
+        self.socket.set_value.assert_called_once()
+        self.assertEqual(self.api.device.schedule_records[2], ZONE_2)
+
+    def test_timeout_does_not_confirm_or_repeat_write(self):
+        self.socket.receive.return_value = None
         with patch(
             "custom_components.inkbird_irrigation.api.time.monotonic",
             side_effect=[0, 1, 9],
@@ -141,3 +148,42 @@ class DP38WriteTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "online local"):
             self.api.set_zone_schedule(2, None, [(9, 0)])
         self.socket.set_value.assert_not_called()
+
+    def load_reports(self):
+        records = {1: ZONE_1, 2: ZONE_2}
+        for z in range(3, 9):
+            records[z] = bytes.fromhex(f"{z:02X}00FFFFFFFFFFFFFFFFFFFFFFFF007F1A0C0D11")
+        self.api.device.schedule_records.update(records)
+        return records
+
+    def test_command_masks_and_ordinal_reports(self):
+        for z, selector in enumerate([1, 2, 4, 8, 16, 32, 64, 128], 1):
+            with self.subTest(zone=z):
+                self.socket.reset_mock()
+                records = self.load_reports()
+                records[z] = update_dp38_record(records[z], 10, [(10, 0), (20, 0)])
+                self.socket.receive.side_effect = [
+                    {"dps": {"38": r.hex()}} for r in records.values()
+                ]
+                self.api.set_zone_schedule(z, 10, [(10, 0), (20, 0)], experimental_addressing=True)
+                payload = bytes([selector]) + records[z][1:]
+                self.socket.set_value.assert_called_once_with(38, payload.hex().upper(), nowait=True)
+                self.assertEqual(self.api.device.schedule_records, records)
+
+    def test_unverified_address_requires_explicit_opt_in(self):
+        self.load_reports()
+        with self.assertRaisesRegex(ValueError, "experimental"):
+            self.api.set_zone_schedule(3, 10, [(10, 0), (20, 0)])
+        self.socket.set_value.assert_not_called()
+
+    def test_unexpected_changes_retained_and_reported(self):
+        records = self.load_reports()
+        for z in (1, 2):
+            records[z] = bytes.fromhex(f"{z:02X}0A0A14FFFFFFFF0000FFFFFFFF007F1A0C0D11")
+        self.socket.receive.side_effect = [
+            {"dps": {"38": r.hex()}} for r in records.values()
+        ]
+        with self.assertRaisesRegex(RuntimeError, r"zones \[1, 2\]"):
+            self.api.set_zone_schedule(3, 10, [(10, 0), (20, 0)], experimental_addressing=True)
+        self.socket.set_value.assert_called_once()
+        self.assertEqual(self.api.device.schedule_records, records)

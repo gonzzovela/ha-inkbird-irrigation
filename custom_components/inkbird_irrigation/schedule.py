@@ -9,6 +9,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 
 from .const import DOMAIN
+from .models import WEEKDAYS
 
 
 def register_schedule_service(hass: HomeAssistant) -> None:
@@ -30,8 +31,9 @@ def register_schedule_service(hass: HomeAssistant) -> None:
 
         duration = call.data.get("duration_minutes")
         times = call.data.get("start_times")
-        if duration is None and times is None:
-            raise HomeAssistantError("Provide a duration or a list of start times")
+        weekdays = call.data.get("weekdays")
+        if duration is None and times is None and weekdays is None:
+            raise HomeAssistantError("Provide a duration, start times or weekdays")
         start_times = (
             [(int(value[:2]), int(value[3:])) for value in times]
             if times is not None
@@ -39,7 +41,7 @@ def register_schedule_service(hass: HomeAssistant) -> None:
         )
         try:
             await hass.async_add_executor_job(
-                coordinator.api.set_zone_schedule, call.data["zone"], duration, start_times
+                coordinator.api.set_zone_schedule, call.data["zone"], duration, start_times, weekdays
             )
         except (ValueError, RuntimeError) as err:
             raise HomeAssistantError(str(err)) from err
@@ -56,6 +58,9 @@ def register_schedule_service(hass: HomeAssistant) -> None:
                 vol.Required("zone"): vol.All(vol.Coerce(int), vol.Range(min=1, max=8)),
                 vol.Optional("duration_minutes"): vol.All(
                     vol.Coerce(int), vol.Range(min=0, max=180)
+                ),
+                vol.Optional("weekdays"): vol.All(
+                    [vol.In(WEEKDAYS)], vol.Length(min=1, max=7)
                 ),
                 vol.Optional("start_times"): vol.All(
                     [vol.Match(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]\Z")],

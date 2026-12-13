@@ -1187,6 +1187,7 @@ class InkbirdAPI:
         zone: int,
         duration_minutes: int | None,
         start_times: list[tuple[int, int]] | None,
+        weekdays: list[str] | None = None,
     ) -> None:
         """Write one IIC-800 schedule and verify a fresh report on the same socket."""
         with self._io_lock:
@@ -1203,7 +1204,7 @@ class InkbirdAPI:
             record = self.device.schedule_records.get(zone)
             if record is None:
                 raise ValueError(f"No schedule report has been received for zone {zone}")
-            updated = update_dp38_record(record, duration_minutes, start_times)
+            updated = update_dp38_record(record, duration_minutes, start_times, weekdays)
             if updated == record:
                 return
 

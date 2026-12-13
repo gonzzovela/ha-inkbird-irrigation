@@ -97,6 +97,26 @@ class DP38WriteTests(unittest.TestCase):
         self.socket.set_value.assert_called_once_with(38, ZONE_2_0900.hex().upper(), nowait=True)
         self.assertEqual(self.api.device.schedule_records, {1: ZONE_1, 2: ZONE_2_0900})
 
+    def test_weekday_edits_match_panel_reports(self):
+        monday = "02010913FFFFFFFF0028FFFFFFFF00021A0C0D11"
+        both = "02010913FFFFFFFF0028FFFFFFFF000A1A0C0D11"
+        sunday = "02010913FFFFFFFF0028FFFFFFFF00011A0C0D11"
+        self.api.device.update_from_dps({"38": both})
+        self.socket.receive.return_value = {"dps": {"38": monday}}
+        self.api.set_zone_schedule(2, None, None, ["mon"])
+        self.socket.set_value.assert_called_once_with(38, monday, nowait=True)
+        for days, expected in [(["sun"], sunday), (["mon", "wed"], both)]:
+            self.assertEqual(update_dp38_record(bytes.fromhex(monday), None, None, days),
+                             bytes.fromhex(expected))
+
+    def test_switch_to_weekly_preserves_date_and_flags(self):
+        result = update_dp38_record(ZONE_2, None, None, ["mon", "mon"])
+        self.assertEqual(result, ZONE_2[:14] + bytes([0, 2]) + ZONE_2[16:])
+        for days in ([], ["bad"]):
+            with self.assertRaises(ValueError):
+                self.api.set_zone_schedule(2, None, None, days)
+        self.socket.set_value.assert_not_called()
+
     def test_timeout_does_not_confirm_or_repeat_write(self):
         self.socket.receive.return_value = {"dps": {"38": ZONE_2.hex()}}
         with patch(

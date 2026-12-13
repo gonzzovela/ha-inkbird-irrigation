@@ -12,7 +12,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .const import DOMAIN
 from .coordinator import InkbirdCoordinator
 from .entity import InkbirdEntity
-from .models import DeviceModel, decode_dp38
+from .models import DeviceModel, WEEKDAYS, decode_dp38
 
 
 async def async_setup_entry(
@@ -85,6 +85,10 @@ class InkbirdNativeSchedulesSensor(InkbirdEntity, SensorEntity):
                     f"{hour:02d}:{minute:02d}" for hour, minute in schedule.start_times
                 ],
                 "recurrence": ("weekly", "odd", "even", "interval")[schedule.cycle_mode],
+                "weekdays": [
+                    day for bit, day in enumerate(WEEKDAYS)
+                    if schedule.weekday_bitmask & (1 << bit)
+                ] if schedule.cycle_mode == 0 else None,
                 "record_hex": record.hex().upper(),
             }
         return {"zones": zones}

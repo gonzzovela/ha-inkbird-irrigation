@@ -389,12 +389,16 @@ def decode_dp38(data: bytes) -> list[ScheduleChannel]:
     return channels
 
 
+WEEKDAYS = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
+
+
 def update_dp38_record(
     record: bytes,
     duration_minutes: int | None,
     start_times: list[tuple[int, int]] | None,
+    weekdays: list[str] | None = None,
 ) -> bytes:
-    """Edit a confirmed schedule without re-encoding its recurrence or flags."""
+    """Change only requested fields of a confirmed schedule."""
     if len(record) != CHANNEL_BLOCK_SIZE or not 1 <= record[0] <= 8:
         raise ValueError("Invalid IIC-800 schedule record")
 
@@ -412,6 +416,11 @@ def update_dp38_record(
         slots = start_times + [(0xFF, 0xFF)] * (6 - len(start_times))
         updated[2:8] = bytes(hour for hour, _ in slots)
         updated[8:14] = bytes(minute for _, minute in slots)
+    if weekdays is not None:
+        if not weekdays or any(day not in WEEKDAYS for day in weekdays):
+            raise ValueError("Select at least one valid weekday")
+        updated[14] &= 0xFC  # Switch to weekly mode, preserving unrelated bits.
+        updated[15] = sum(1 << WEEKDAYS.index(day) for day in set(weekdays))
     return bytes(updated)
 
 

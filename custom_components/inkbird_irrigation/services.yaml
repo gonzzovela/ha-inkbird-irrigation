@@ -25,6 +25,13 @@ set_zone_schedule:
           max: 180
           mode: box
           unit_of_measurement: min
+    weekdays:
+      name: Weekdays
+      description: Select days to switch to weekly watering. Omit to keep the current recurrence.
+      selector:
+        select:
+          multiple: true
+          options: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
     start_times:
       name: Start times
       description: List of up to six HH:MM start times in the controller's local time. An empty list clears all starts. Omit to keep existing times.

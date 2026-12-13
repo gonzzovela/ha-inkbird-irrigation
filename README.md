@@ -194,8 +194,11 @@ through six and writes over the local connection still need hardware testing.
 Omit `duration_minutes` or `start_times` to keep that field. Supplying
 `start_times` replaces its list, up to six times in the controller's local
 time. An empty list clears the starts, and a zero duration disables scheduled
-watering for the zone. The action preserves the existing recurrence and
-rain-sensor fields. A write succeeds when the controller reports the requested
+watering for the zone. To select weekly watering, add `weekdays: [mon, wed]` to
+the action data. Use one or more of `mon, tue, wed, thu, fri, sat, sun`.
+Omit this field to preserve the current recurrence. The panel confirmed
+Sunday, Monday and the Monday/Wednesday combination. Other days follow
+the documented bit order. Date and rain flags are preserved on write. A write succeeds when the controller reports the requested
 schedule. The controller runs it in automatic mode, including when Home
 Assistant is offline.
 

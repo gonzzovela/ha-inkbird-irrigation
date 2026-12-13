@@ -374,15 +374,12 @@ def decode_dp38(data: bytes) -> list[ScheduleChannel]:
         ch.station = block[0]
         ch.duration_minutes = block[1]
 
-        # 6 start times, 2 bytes each (hour, minute). 0xFF,0xFF = unused.
-        for t in range(6):
-            t_off = 2 + t * 2
-            hour = block[t_off]
-            minute = block[t_off + 1]
-            if hour != 0xFF or minute != 0xFF:
+        # Six hours followed by six minutes, paired by slot.
+        for hour, minute in zip(block[2:8], block[8:14], strict=True):
+            if hour < 24 and minute < 60:
                 ch.start_times.append((hour, minute))
 
-        ch.cycle_mode = block[14]
+        ch.cycle_mode = block[14] & 0x03
         ch.weekday_bitmask = block[15]
         ch.interval_start_date = (block[16], block[17], block[18])
         ch.rain_sensor_follow = block[19] != 0
@@ -390,6 +387,32 @@ def decode_dp38(data: bytes) -> list[ScheduleChannel]:
         channels.append(ch)
 
     return channels
+
+
+def update_dp38_record(
+    record: bytes,
+    duration_minutes: int | None,
+    start_times: list[tuple[int, int]] | None,
+) -> bytes:
+    """Edit a confirmed schedule without re-encoding its recurrence or flags."""
+    if len(record) != CHANNEL_BLOCK_SIZE or not 1 <= record[0] <= 8:
+        raise ValueError("Invalid IIC-800 schedule record")
+
+    updated = bytearray(record)
+    if duration_minutes is not None:
+        if not 0 <= duration_minutes <= 180:
+            raise ValueError("Schedule duration must be between 0 and 180 minutes")
+        updated[1] = duration_minutes
+    if start_times is not None:
+        if len(start_times) > 6 or any(
+            not (0 <= hour < 24 and 0 <= minute < 60)
+            for hour, minute in start_times
+        ):
+            raise ValueError("Provide up to six valid start times")
+        slots = start_times + [(0xFF, 0xFF)] * (6 - len(start_times))
+        updated[2:8] = bytes(hour for hour, _ in slots)
+        updated[8:14] = bytes(minute for _, minute in slots)
+    return bytes(updated)
 
 
 # ─── DP 104 Decoding (Merge_History) ─────────────────────────────────────────

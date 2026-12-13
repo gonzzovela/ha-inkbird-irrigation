@@ -12,6 +12,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .const import DOMAIN
 from .coordinator import InkbirdCoordinator
 from .entity import InkbirdEntity
+from .models import DeviceModel, decode_dp38
 
 
 async def async_setup_entry(
@@ -46,7 +47,47 @@ async def async_setup_entry(
         entities.append(InkbirdQueuedZoneBitmaskSensor(coordinator))
         entities.append(InkbirdMergeHistorySensor(coordinator))
 
+    if profile.model == DeviceModel.IIC_800:
+        entities.append(InkbirdNativeSchedulesSensor(coordinator))
+
     async_add_entities(entities)
+
+
+class InkbirdNativeSchedulesSensor(InkbirdEntity, SensorEntity):
+    """Expose native schedules reported during the active local connection."""
+
+    _attr_name = "Native schedules"
+    _attr_icon = "mdi:calendar-clock"
+
+    def __init__(self, coordinator: InkbirdCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{DOMAIN}_{self._device_id}_native_schedules"
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.api.active_transport == "local"
+
+    @property
+    def native_value(self) -> int:
+        """Return the number of schedules reported by the controller."""
+        return len(self.coordinator.api.device.schedule_records)
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        """Expose reported values without assuming unreported zones are empty."""
+        records = self.coordinator.api.device.schedule_records.copy()
+        zones = {}
+        for zone, record in sorted(records.items()):
+            schedule = decode_dp38(record)[0]
+            zones[str(zone)] = {
+                "duration_minutes": schedule.duration_minutes,
+                "start_times": [
+                    f"{hour:02d}:{minute:02d}" for hour, minute in schedule.start_times
+                ],
+                "recurrence": ("weekly", "odd", "even", "interval")[schedule.cycle_mode],
+                "record_hex": record.hex().upper(),
+            }
+        return {"zones": zones}
 
 
 class InkbirdZoneCountdownSensor(InkbirdEntity, SensorEntity):

@@ -166,6 +166,35 @@ Set the duration, then turn on the switch. The zone will run for the configured 
 
 > **Tip**: The duration is remembered — if you've already set it, just turn on the switch next time.
 
+### Edit a schedule stored on the IIC-800
+
+The **Native schedules** sensor shows the number of zones reported in the active
+local session and lists their schedules in its attributes. If a zone is missing,
+save or confirm its schedule from the physical panel to trigger a fresh report.
+Missing zones are treated as unknown.
+
+Use the **Inkbird Irrigation: Set zone schedule** action in Home Assistant and
+select the controller. For example, to water zone 2 for one minute at 09:00 on
+its existing recurrence:
+
+```yaml
+action: inkbird_irrigation.set_zone_schedule
+data:
+  device_id: YOUR_HOME_ASSISTANT_DEVICE_ID
+  zone: 2
+  duration_minutes: 1
+  start_times:
+    - "09:00"
+```
+
+Omit `duration_minutes` or `start_times` to keep that field. Supplying
+`start_times` replaces its list, up to six times in the controller's local
+time. An empty list clears the starts, and a zero duration disables scheduled
+watering for the zone. The action preserves the existing recurrence and
+rain-sensor fields. A write succeeds when the controller reports the requested
+schedule. The controller runs it in automatic mode, including when Home
+Assistant is offline.
+
 ### Automation: Water front garden every morning
 
 ```yaml

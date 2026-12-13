@@ -1,0 +1,33 @@
+set_zone_schedule:
+  name: Set zone schedule
+  description: Edit a schedule stored in an IIC-800. The controller runs it in automatic mode.
+  fields:
+    device_id:
+      name: Controller
+      required: true
+      selector:
+        device:
+          integration: inkbird_irrigation
+    zone:
+      name: Zone
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 8
+          mode: box
+    duration_minutes:
+      name: Duration
+      description: Omit to keep the current duration. Zero disables scheduled watering for this zone.
+      selector:
+        number:
+          min: 0
+          max: 180
+          mode: box
+          unit_of_measurement: min
+    start_times:
+      name: Start times
+      description: List of up to six HH:MM start times in the controller's local time. An empty list clears all starts. Omit to keep existing times.
+      example: '["09:00", "18:30"]'
+      selector:
+        object:

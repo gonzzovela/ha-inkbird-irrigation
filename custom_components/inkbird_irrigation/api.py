@@ -34,7 +34,8 @@ from .models import (
     DeviceProfile,
     decode_dp45,
     decode_dp104,
-    decode_dp38,
+    CHANNEL_BLOCK_SIZE,
+    update_dp38_record,
     encode_dp45_start_manual,
     detect_model_from_dps,
     get_profile,
@@ -83,6 +84,7 @@ class InkbirdDevice:
         self.irrigation_time_all: bytes = b""  # raw DP 45
         self.normal_time: str = ""  # DP 38 schedule string (hex repr)
         self.normal_time_raw: bytes = b""  # DP 38 raw bytes
+        self.schedule_records: dict[int, bytes] = {}
         self.timeerror_alarm: bool = False
         self.cancel_alarm_voice: bool = False
         self.reset_device: bool = False
@@ -193,6 +195,13 @@ class InkbirdDevice:
             raw = dps[str(p.dp_normal_time)]
             self.normal_time_raw = self._parse_raw_dp(raw)
             self.normal_time = raw if isinstance(raw, str) else raw.hex() if isinstance(raw, bytes) else str(raw)
+            if p.model == DeviceModel.IIC_800:
+                data = self.normal_time_raw
+                if len(data) % CHANNEL_BLOCK_SIZE == 0:
+                    for offset in range(0, len(data), CHANNEL_BLOCK_SIZE):
+                        record = data[offset:offset + CHANNEL_BLOCK_SIZE]
+                        if 1 <= record[0] <= p.num_zones:
+                            self.schedule_records[record[0]] = record
 
         # Merge history (DP 104) — 4 bytes raw
         if p.dp_merge_history and str(p.dp_merge_history) in dps:
@@ -521,6 +530,7 @@ class InkbirdAPI:
                 pass
         self._tuya = None
         self._connected = False
+        self.device.schedule_records.clear()
 
     def _try_connect_with_version(self, version: float) -> dict[str, Any] | None:
         """Attempt one protocol with a fresh socket and return its DPs on success."""
@@ -600,6 +610,13 @@ class InkbirdAPI:
 
         if dps:
             detected = detect_model_from_dps(dps)
+            if (
+                self._model == DeviceModel.IIC_800
+                and detected in (DeviceModel.IIC_400, DeviceModel.IIC_600_V35)
+                and len(self.device._parse_raw_dp(dps.get("38"))) == CHANNEL_BLOCK_SIZE
+            ):
+                # A single DP38 record starts with its zone, not the zone count.
+                detected = None
             if detected and detected != self._model:
                 if self._model_is_frozen:
                     _LOGGER.warning(
@@ -1164,6 +1181,54 @@ class InkbirdAPI:
         if zone < 1 or zone > self._profile.num_zones:
             return False
         return self._set_dp(DP_ZONE_COUNTDOWN[zone], duration_minutes)
+
+    def set_zone_schedule(
+        self,
+        zone: int,
+        duration_minutes: int | None,
+        start_times: list[tuple[int, int]] | None,
+    ) -> None:
+        """Write one IIC-800 schedule and verify a fresh report on the same socket."""
+        with self._io_lock:
+            dp = self._profile.dp_normal_time
+            if (
+                self._model != DeviceModel.IIC_800
+                or dp is None
+                or self.active_transport != "local"
+                or not self._tuya
+                or not self.device.online
+            ):
+                raise ValueError("Schedule editing requires an online local IIC-800")
+
+            record = self.device.schedule_records.get(zone)
+            if record is None:
+                raise ValueError(f"No schedule report has been received for zone {zone}")
+            updated = update_dp38_record(record, duration_minutes, start_times)
+            if updated == record:
+                return
+
+            # Only a fresh controller report can restore this zone's cached value.
+            self.device.schedule_records.pop(zone)
+            try:
+                reply = self._tuya.set_value(dp, updated.hex().upper(), nowait=True)
+                if isinstance(reply, dict) and "Err" in reply:
+                    raise RuntimeError(f"Tuya rejected the schedule write ({reply['Err']})")
+
+                deadline = time.monotonic() + 8
+                while self._tuya and time.monotonic() < deadline:
+                    self._apply_local_response(
+                        self._tuya.receive(), "schedule confirmation", allow_no_update=True
+                    )
+                    reported = self.device.schedule_records.get(zone)
+                    # Firmware can refresh the date fields (bytes 17–19).
+                    if reported and reported[:16] == updated[:16] and reported[19] == updated[19]:
+                        return
+            except Exception as err:
+                self.device.schedule_records.pop(zone, None)
+                raise RuntimeError(f"Unable to confirm schedule for zone {zone}") from err
+
+            self.device.schedule_records.pop(zone, None)
+            raise RuntimeError(f"No matching controller report for zone {zone}")
 
     def set_dp(self, dp: int, value: Any) -> bool:
         """Set a DP through the active transport."""

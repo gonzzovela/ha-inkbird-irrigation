@@ -1,0 +1,92 @@
+"""Tests for IIC-800 DP38 schedule reports and writes."""
+
+import unittest
+from unittest.mock import Mock, patch
+
+from custom_components.inkbird_irrigation.api import InkbirdAPI, InkbirdDevice
+from custom_components.inkbird_irrigation.models import (
+    DeviceModel,
+    IIC_800_PROFILE,
+    decode_dp38,
+    update_dp38_record,
+)
+
+ZONE_1 = bytes.fromhex("010109FFFFFFFFFF00FFFFFFFFFF010000000011")
+ZONE_2 = bytes.fromhex("020109FFFFFFFFFF14FFFFFFFFFF01001A0C0D11")
+ZONE_2_0900 = bytes.fromhex("020109FFFFFFFFFF00FFFFFFFFFF01001A0C0D11")
+
+
+class DP38Tests(unittest.TestCase):
+    def test_decodes_captured_record(self):
+        schedule = decode_dp38(ZONE_2)[0]
+        self.assertEqual(schedule.station, 2)
+        self.assertEqual(schedule.duration_minutes, 1)
+        self.assertEqual(schedule.start_times, [(9, 20)])
+        self.assertEqual(schedule.cycle_mode, 1)
+
+    def test_edit_matches_device_validated_write(self):
+        self.assertEqual(update_dp38_record(ZONE_2, None, [(9, 0)]), ZONE_2_0900)
+
+    def test_replaces_all_start_slots_and_preserves_flags(self):
+        times = [(0, 0), (6, 15), (9, 20), (12, 0), (18, 30), (23, 59)]
+        updated = update_dp38_record(ZONE_2, 5, times)
+        self.assertEqual(updated[2:8], bytes([0, 6, 9, 12, 18, 23]))
+        self.assertEqual(updated[8:14], bytes([0, 15, 20, 0, 30, 59]))
+        self.assertEqual(updated[14:], ZONE_2[14:])
+        self.assertEqual(decode_dp38(updated)[0].start_times, times)
+        self.assertEqual(update_dp38_record(updated, 0, [])[1:14], b"\0" + b"\xff" * 12)
+        self.assertEqual(update_dp38_record(updated, 6, None)[2:], updated[2:])
+
+    def test_rejects_malformed_edits(self):
+        for record, duration, times in [
+            (ZONE_2[:-1], 1, None),
+            (ZONE_2, 181, None),
+            (ZONE_2, 1, [(24, 0)]),
+            (ZONE_2, 1, [(9, 0)] * 7),
+        ]:
+            with self.subTest(record=record, duration=duration, times=times):
+                with self.assertRaises(ValueError):
+                    update_dp38_record(record, duration, times)
+
+    def test_accumulates_reports_per_zone(self):
+        device = InkbirdDevice(IIC_800_PROFILE)
+        for record in (ZONE_1, ZONE_2, ZONE_2_0900):
+            device.update_from_dps({"38": record.hex()})
+        self.assertEqual(device.schedule_records, {1: ZONE_1, 2: ZONE_2_0900})
+
+
+class DP38WriteTests(unittest.TestCase):
+    def setUp(self):
+        self.api = InkbirdAPI("device", "key", "127.0.0.1", device_model=DeviceModel.IIC_800)
+        self.api._tuya = self.socket = Mock()
+        self.api._connected = True
+        self.api.device.online = True
+        self.api.device.update_from_dps({"38": ZONE_2.hex()})
+        self.socket.set_value.return_value = None
+
+    def test_writes_once_and_confirms_report_for_target_zone(self):
+        self.socket.receive.side_effect = [
+            {"dps": {"38": ZONE_1.hex()}},
+            {"dps": {"38": ZONE_2_0900.hex()}},
+        ]
+        self.api.set_zone_schedule(2, None, [(9, 0)])
+        self.socket.set_value.assert_called_once_with(38, ZONE_2_0900.hex().upper(), nowait=True)
+        self.assertEqual(self.api.device.schedule_records, {1: ZONE_1, 2: ZONE_2_0900})
+
+    def test_timeout_does_not_confirm_or_repeat_write(self):
+        self.socket.receive.return_value = {"dps": {"38": ZONE_2.hex()}}
+        with patch(
+            "custom_components.inkbird_irrigation.api.time.monotonic",
+            side_effect=[0, 1, 9],
+        ), self.assertRaisesRegex(RuntimeError, "No matching controller report"):
+            self.api.set_zone_schedule(2, None, [(9, 0)])
+        self.socket.set_value.assert_called_once()
+        self.assertNotIn(2, self.api.device.schedule_records)
+
+    def test_requires_existing_local_report(self):
+        with self.assertRaisesRegex(ValueError, "No schedule report"):
+            self.api.set_zone_schedule(1, None, [(9, 0)])
+        self.api._using_cloud = True
+        with self.assertRaisesRegex(ValueError, "online local"):
+            self.api.set_zone_schedule(2, None, [(9, 0)])
+        self.socket.set_value.assert_not_called()

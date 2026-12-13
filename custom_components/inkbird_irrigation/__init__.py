@@ -30,6 +30,7 @@ from .const import (
 )
 from .coordinator import InkbirdCoordinator
 from .models import DeviceModel
+from .schedule import register_schedule_service
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -39,6 +40,12 @@ PLATFORMS: list[Platform] = [
     Platform.NUMBER,
     Platform.SELECT,
 ]
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Register integration-wide actions."""
+    register_schedule_service(hass)
+    return True
 
 
 async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:

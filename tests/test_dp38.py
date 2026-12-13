@@ -61,6 +61,13 @@ class DP38Tests(unittest.TestCase):
         self.assertEqual(schedule.start_times, [(9, 0), (19, 40)])
         self.assertEqual(update_dp38_record(record, 3, [(8, 0)])[14:], record[14:])
 
+    def test_duration_only_matches_both_panel_reports(self):
+        minute = bytes.fromhex("02010913FFFFFFFF0028FFFFFFFF00021A0C0D11")
+        seventeen = bytes.fromhex("02110913FFFFFFFF0028FFFFFFFF00021A0C0D11")
+        self.assertEqual(update_dp38_record(minute, 17, None), seventeen)
+        self.assertEqual(update_dp38_record(seventeen, 1, None), minute)
+        self.assertEqual(decode_dp38(seventeen)[0].duration_minutes, 17)
+
     def test_rejects_malformed_edits(self):
         for record, duration, times in [
             (ZONE_2[:-1], 1, None),

@@ -174,7 +174,7 @@ save or confirm its schedule from the physical panel to trigger a fresh report.
 Missing zones are treated as unknown.
 
 Use the **Inkbird Irrigation: Set zone schedule** action in Home Assistant and
-select the controller. For example, to water zone 2 for one minute at 09:00 on
+select the controller. For example, to water zone 2 for one minute at both 09:00 and 19:40 on
 its existing recurrence:
 
 ```yaml
@@ -185,7 +185,11 @@ data:
   duration_minutes: 1
   start_times:
     - "09:00"
+    - "19:40"
 ```
+
+The IIC-800 panel reported both starts in a single DP38 record. Slots three
+through six and writes over the local connection still need hardware testing.
 
 Omit `duration_minutes` or `start_times` to keep that field. Supplying
 `start_times` replaces its list, up to six times in the controller's local

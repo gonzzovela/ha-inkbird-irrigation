@@ -85,6 +85,7 @@ class InkbirdDevice:
         self.normal_time: str = ""  # DP 38 schedule string (hex repr)
         self.normal_time_raw: bytes = b""  # DP 38 raw bytes
         self.schedule_records: dict[int, bytes] = {}
+        self.schedule_read_at: dict[int, int] = {}
         self.sync_zones: list[int] = []
         self.sync_time: int | None = None
         self.timeerror_alarm: bool = False
@@ -204,6 +205,7 @@ class InkbirdDevice:
                         record = data[offset:offset + CHANNEL_BLOCK_SIZE]
                         if 1 <= record[0] <= p.num_zones:
                             self.schedule_records[record[0]] = record
+                            self.schedule_read_at[record[0]] = int(time.time())
 
         # Merge history (DP 104) — 4 bytes raw
         if p.dp_merge_history and str(p.dp_merge_history) in dps:
@@ -533,6 +535,7 @@ class InkbirdAPI:
         self._tuya = None
         self._connected = False
         self.device.schedule_records.clear()
+        self.device.schedule_read_at.clear()
         self.device.sync_zones = []
         self.device.sync_time = None
 
@@ -1237,6 +1240,7 @@ class InkbirdAPI:
         start_times: list[tuple[int, int]] | None,
         weekdays: list[str] | None = None,
         experimental_addressing: bool = False,
+        previous_record: str | None = None,
     ) -> None:
         """Write one IIC-800 schedule and verify a fresh report on the same socket."""
         with self._io_lock:
@@ -1254,21 +1258,21 @@ class InkbirdAPI:
                 raise ValueError("Invalid zone")
             before = self.device.schedule_records.copy()
             record = before.get(zone)
+            if record is None and previous_record is not None:
+                if duration_minutes is None or start_times is None or weekdays is None:
+                    raise ValueError("A previous report requires a complete weekly schedule")
+                record = bytes.fromhex(previous_record)
+                if (len(record) != CHANNEL_BLOCK_SIZE or record[0] != zone
+                        or record[19] != 0x11 or record[14] > 3):
+                    raise ValueError("Invalid previous report for this zone or firmware")
             if record is None:
                 raise ValueError(
                     f"No schedule report for zone {zone}. Confirm a schedule on the "
                     "controller panel and check the Native schedules sensor."
                 )
             updated = update_dp38_record(record, duration_minutes, start_times, weekdays)
-            if updated == record:
+            if updated == before.get(zone):
                 return
-            if zone > 2 and not experimental_addressing:
-                raise ValueError(
-                    "Zone 3–8 addressing is experimental. Check all schedules before "
-                    "opting in with experimental_addressing: true."
-                )
-            if zone > 2 and len(before) != self._profile.num_zones:
-                raise ValueError("Confirm all eight schedules on the panel before testing")
 
             # Reports use ordinal station numbers. Sending 03 changed stations
             # 1 AND 2. Never send the report index as the command selector.
@@ -1282,6 +1286,8 @@ class InkbirdAPI:
                 deadline = time.monotonic() + 8
                 while self._tuya and time.monotonic() < deadline:
                     response = self._tuya.receive()
+                    if not response and zone in seen:
+                        break
                     if not self._apply_local_response(
                         response, "schedule confirmation", allow_no_update=True
                     ) or str(dp) not in response["dps"]:
@@ -1290,7 +1296,7 @@ class InkbirdAPI:
                     if not raw or len(raw) % CHANNEL_BLOCK_SIZE:
                         continue
                     seen.update(raw[::CHANNEL_BLOCK_SIZE])
-                    if zone in seen and (zone <= 2 or seen.issuperset(before)):
+                    if zone in seen and (8 in seen or seen.issuperset(before)):
                         break
             except Exception as err:
                 raise RuntimeError(f"Unable to confirm schedule for zone {zone}") from err
@@ -1319,8 +1325,7 @@ class InkbirdAPI:
                     f"No matching controller report for zone {zone}. "
                     "Check Native schedules and the controller before retrying."
                 )
-            if zone > 2 and not seen.issuperset(before):
-                raise RuntimeError("Incomplete verification. Check all zones on the panel.")
+
 
     def set_dp(self, dp: int, value: Any) -> bool:
         """Set a DP through the active transport."""

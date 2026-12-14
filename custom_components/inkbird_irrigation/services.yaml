@@ -16,11 +16,11 @@ set_zone_schedule:
           min: 1
           max: 8
           mode: box
-    experimental_addressing:
-      name: Test zone addressing
-      description: Required for zones 3–8 during hardware validation. Another zone could be affected. Check all schedules afterwards.
+    previous_record:
+      name: Last zone report
+      description: Optional 40-character DP38 report for this zone when replacing an entire weekly schedule after reconnection.
       selector:
-        boolean:
+        text:
     duration_minutes:
       name: Duration
       description: Omit to keep the current duration. Zero disables scheduled watering for this zone.

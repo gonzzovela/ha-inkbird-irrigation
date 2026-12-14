@@ -170,10 +170,22 @@ class DP38WriteTests(unittest.TestCase):
                 self.socket.set_value.assert_called_once_with(38, payload.hex().upper(), nowait=True)
                 self.assertEqual(self.api.device.schedule_records, records)
 
-    def test_unverified_address_requires_explicit_opt_in(self):
-        self.load_reports()
-        with self.assertRaisesRegex(ValueError, "experimental"):
-            self.api.set_zone_schedule(3, 10, [(10, 0), (20, 0)])
+    def test_weekly_overwrite_with_only_zone_eight_live(self):
+        records = self.load_reports()
+        self.api.device.schedule_records = {8: records[8]}
+        prior = records[3]
+        records[3] = update_dp38_record(prior, 6, [(7,9),(19,9)], ["mon"])
+        self.socket.receive.side_effect = [{"dps":{"38":r.hex()}} for r in records.values()]
+        self.api.set_zone_schedule(3, 6, [(7,9),(19,9)], ["mon"], previous_record=prior.hex())
+        self.socket.set_value.assert_called_once_with(38, "04"+records[3][1:].hex().upper(), nowait=True)
+        self.assertEqual(self.api.device.schedule_records, records)
+        self.assertEqual(set(self.api.device.schedule_read_at),set(records))
+
+    def test_rejects_mismatched_fallback_and_partial_edits(self):
+        with self.assertRaises(ValueError):
+            self.api.set_zone_schedule(3, 5, [(7,0)], ["mon"], previous_record=ZONE_2.hex())
+        with self.assertRaises(ValueError):
+            self.api.set_zone_schedule(1, None, [(7,0)], None, previous_record=ZONE_1.hex())
         self.socket.set_value.assert_not_called()
 
     def test_unexpected_changes_retained_and_reported(self):

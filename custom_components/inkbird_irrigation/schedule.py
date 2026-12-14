@@ -60,7 +60,8 @@ def register_schedule_service(hass: HomeAssistant) -> None:
         try:
             await hass.async_add_executor_job(
                 coordinator.api.set_zone_schedule, call.data["zone"], duration, start_times,
-                weekdays, call.data.get("experimental_addressing", False)
+                weekdays, call.data.get("experimental_addressing", False),
+                call.data.get("previous_record"),
             )
         except (ValueError, RuntimeError) as err:
             raise HomeAssistantError(str(err)) from err
@@ -75,7 +76,8 @@ def register_schedule_service(hass: HomeAssistant) -> None:
             {
                 vol.Required("device_id"): str,
                 vol.Required("zone"): vol.All(vol.Coerce(int), vol.Range(min=1, max=8)),
-                vol.Optional("experimental_addressing"): bool,
+                vol.Optional("experimental_addressing"): bool,  # legacy cards
+                vol.Optional("previous_record"): vol.Match(r"^[0-9A-Fa-f]{40}\Z"),
                 vol.Optional("duration_minutes"): vol.All(
                     vol.Coerce(int), vol.Range(min=0, max=180)
                 ),

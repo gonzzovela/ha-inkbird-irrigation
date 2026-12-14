@@ -90,6 +90,7 @@ class InkbirdNativeSchedulesSensor(InkbirdEntity, SensorEntity):
                     if schedule.weekday_bitmask & (1 << bit)
                 ] if schedule.cycle_mode == 0 else None,
                 "record_hex": record.hex().upper(),
+                "read_at": self.coordinator.api.device.schedule_read_at.get(zone),
             }
         device = self.coordinator.api.device
         return {"zones": zones, "last_sync_zones": list(device.sync_zones),
